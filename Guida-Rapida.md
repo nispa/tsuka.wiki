@@ -7,92 +7,75 @@
 ## ⚡ Guida Rapida in 60 Secondi
 
 ```bash
-# 1. Clona, installa e builda (non ancora pubblicato su npm)
+# 1. Clona il repository e installa le dipendenze
 git clone https://github.com/nispa/tsuka.git
 cd tsuka
 npm install
 npm run build
-npm link        # crea il comando globale `tsuka`
+npm link             # Rende disponibile il comando globale `tsuka`
 
-# 2. Inizializza il workspace con il preset core degli agenti
+# 2. Inizializza il workspace con il roster di agenti base
 tsuka init --preset core
 
-# 3. Avvia in modalità CLI REPL
+# 3. Avvia l'interfaccia interattiva
+npm run tui          # Dashboard grafica a schermo intero (o: tsuka --tui)
+# Oppure la classica CLI REPL:
 tsuka
-
-# 4. Oppure avvia la Dashboard Interattiva a Schermo Intero (TUI)
-npm run tui
-# oppure: tsuka --tui
 ```
-*Assicurati che sia avviato Unsloth Studio, llama-server o Ollama, oppure configura la tua `OPENROUTER_API_KEY` nel file `.env`.*
+
+> [!TIP]
+> Assicurati che un server locale sia in esecuzione (es. `ollama serve`, `llama-server` o Unsloth Studio), oppure configura la tua `OPENROUTER_API_KEY` nel file `.env`.
+
+---
 
 ## 🚀 Installazione e Setup
 
-### Prerequisiti
+### 1. Prerequisiti
+
+Avvia il tuo provider LLM locale o configura le chiavi cloud:
 
 ```powershell
-# 1. Installa Ollama
-#    https://ollama.com/
+# Opzione A: Ollama
 ollama serve
-
-# 2. Scarica un modello
 ollama pull qwen2.5-coder:7b
+
+# Opzione B: llama.cpp / llama-server
+llama-server -m models/qwen2.5-coder-7b.gguf --port 8080
+
+# Opzione C: Provider Cloud (OpenRouter)
+echo "OPENROUTER_API_KEY=la_tua_chiave" >> .env
 ```
 
-### Modalità Sviluppo
+### 2. Installazione Globale del Comando (`tsuka`)
 
-```powershell
-# 1. Clona e installa
-git clone https://github.com/tuo-utente/tsuka.git
-cd tsuka
-npm install
-
-# 2. Avvia in modalità sviluppo
-npm run dev
-
-# 3. (Opzionale) Fai il benchmark del modello per la migliore selezione tool
-/benchmark
-
-# 4. Inizia a chattare o:
-/call @tuvok, @deanna_troi
-```
-
-### Build di Produzione
+Esegui TSUKA da qualsiasi cartella in PowerShell, Bash o Zsh:
 
 ```powershell
 npm run build
-npm start
+npm link             # Registra `tsuka` globalmente nel PATH di sistema
+tsuka                # Avvia la REPL in qualunque directory
+tsuka --tui          # Avvia la TUI a schermo intero ovunque
 ```
 
-### Installazione come Comando Globale (`tsuka`)
+Dopo aver modificato il codice sorgente locale, aggiorna il binario con `npm run build`. Per disinstallare: `npm unlink -g tsuka`.
 
-Per lanciare TSUKA da qualsiasi finestra PowerShell senza `npm run dev`:
+### 3. Inizializzazione Workspace (`tsuka init`)
+
+Inizializza workspace dedicati per specifici progetti:
 
 ```powershell
-npm run build
-npm link        # crea il comando globale `tsuka` (shim nel PATH)
-tsuka           # avvialo da qualunque cartella
+tsuka init                         # Procedura guidata interattiva
+tsuka init --preset core           # Roster essenziale (14 personaggi, 4 team)
+tsuka init --preset full           # Roster completo (tutti i 24 personaggi, 21 ruoli, 10 team)
+tsuka init --pack osint,devops     # Aggiunge pack specifici da presets/packs/
+tsuka init --force                 # Sovrascrive una cartella .tsuka/ esistente
 ```
 
-Dopo una modifica ai sorgenti, aggiorna il comando globale con `npm run build`. Per disinstallare: `npm unlink -g tsuka`.
+#### Workspace vs Cartella di Installazione
 
-### Inizializzare una Workspace (`tsuka init`)
+TSUKA risolve le risorse secondo una gerarchia rigorosa ([`src/core/apphome.ts`](https://github.com/nispa/tsuka/blob/main/src/core/apphome.ts)):
+1. **Workspace `.tsuka/`**: Se presente nella cartella corrente, le impostazioni locali, i ruoli e la memoria del progetto hanno priorità.
+2. **App Home Fallback**: In assenza di configurazione locale, fa riferimento alla directory globale di installazione (o a `$env:TSUKA_HOME`).
+3. **Workspace Root Jail**: Tutte le operazioni sui file (`read_file`, `write_file`, `grep_search`) operano sempre in sicurezza all'interno della cartella di avvio.
 
-```powershell
-tsuka init                          # interattivo: chiede quale preset
-tsuka init --preset core            # roster essenziale (14 personaggi, 4 team)
-tsuka init --preset full            # tutti i ruoli, tratti, personaggi e team
-tsuka init --pack osint,devops      # aggiunge pack extra sopra il preset
-tsuka init --force                  # sovrascrive una `.tsuka/` esistente
-```
-
-Pack disponibili in [`presets/packs/`](https://github.com/nispa/tsuka/tree/main/presets/packs): `osint`, `content`, `devops`, `security`, `demo` — l'ultimo raccoglie stili comunicativi volutamente estremi come esempio didattico (un votante accondiscendente rende l'unanimità priva di significato).
-
-`tsuka init` crea una cartella `.tsuka/` nella directory corrente con `memory/`, `workflow_logs/`, `output/` e le copie di `roles/`, `traits/`, `characters/` e `teams/` scelti, poi sonda i server LLM locali per scrivere una configurazione di partenza.
-
-**Home dell'app vs workspace** ([`src/core/apphome.ts`](https://github.com/nispa/tsuka/blob/main/src/core/apphome.ts)): le risorse sono risolte in modo gerarchico.
-
-1. Se nella cartella da cui lanci `tsuka` esiste `.tsuka/<risorsa>`, vince quella — così un progetto inizializzato con `tsuka init` ha il suo roster e la sua memoria.
-2. Altrimenti si ricade sulla **home dell'app**: la cartella di installazione, oppure `TSUKA_HOME` se quella variabile d'ambiente è impostata.
-
-Il *workspace* è sempre la cartella da cui lanci `tsuka`: è lì che operano i file tool degli agenti (read/write/edit/grep) con i path relativi. Puoi quindi fare `cd` in qualsiasi progetto e far lavorare gli agenti su di esso — con roster e memoria condivisi di default, oppure locali al progetto dopo `tsuka init`.
+---
