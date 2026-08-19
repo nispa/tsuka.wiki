@@ -13,11 +13,12 @@ agentic CLI in TypeScript, for local models (Ollama, llama.cpp/llama-server, Uns
 | Page | What it covers |
 |---|---|
 | [Quickstart](Quickstart) | Install, initialize a workspace and run the first turn |
-| [TUI Dashboard](TUI-Dashboard) | The full-screen interactive dashboard: panels, keys, mouse |
 | [Slash commands](Slash-Commands) | Every command, its aliases and what it does — generated from the code |
 | [Architecture](Architecture) | ReAct loop, layers, tool registry, TUI rendering |
 | [Multi-agent workflows](Multi-Agent-Workflows) | Conferences, teams with four strategies, goal orchestrator |
 | [Security](Security) | Permission tiers, workspace jail, sandbox for self-authored tools |
+| [Memory](Memory) | Persistent shared memory: eviction engine, dedup, keyword search, architectural rationale |
+| [Benchmarks](Benchmarks) | Capability fingerprinting: /benchmark, the test DSL, scoring, tier derivation, effort sweep |
 | [Use cases](Use-Cases) | Recipes and prompts across characters, roles and teams |
 | [Educational guide](Educational-Guide) | Building an agentic harness from scratch, milestone by milestone |
 
@@ -26,9 +27,10 @@ agentic CLI in TypeScript, for local models (Ollama, llama.cpp/llama-server, Uns
 | Pagina | Contenuto |
 |---|---|
 | [Guida rapida](Guida-Rapida) | Installazione, inizializzazione della workspace e primo turno |
-| [Dashboard TUI](Dashboard-TUI) | La dashboard interattiva a schermo intero: pannelli, tasti, mouse |
 | [Architettura](Architettura) | Ciclo ReAct, strati, registro dei tool, rendering della TUI |
 | [Workflow multi-agente](Workflow-Multi-Agente) | Conferenze, team con quattro strategie, orchestratore di obiettivi |
 | [Sicurezza](Sicurezza) | Livelli di permesso, workspace jail, sandbox dei tool auto-creati |
+| [Memoria](Memoria) | Memoria persistente condivisa: motore di eviction, dedup, ricerca keyword, razionale architetturale |
+| [Benchmark](Benchmark) | Capability fingerprinting: /benchmark, il DSL dei test, punteggi, derivazione del tier, sweep degli effort |
 | [Casi d'uso](Casi-d-Uso) | Ricette e prompt su personaggi, ruoli e team |
 | [Guida didattica](Guida-Didattica) | Costruire un harness agentico da zero, milestone per milestone |
