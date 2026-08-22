@@ -9,6 +9,7 @@
 - [Security](Security)
 - [Memory](Memory)
 - [Benchmarks](Benchmarks)
+- [MCP integration](MCP)
 - [Use cases](Use-Cases)
 - [Educational guide](Educational-Guide)
 
@@ -20,5 +21,6 @@
 - [Sicurezza](Sicurezza)
 - [Memoria](Memoria)
 - [Benchmark](Benchmark)
+- [Integrazione MCP](Integrazione-MCP)
 - [Casi d'uso](Casi-d-Uso)
 - [Guida didattica](Guida-Didattica)

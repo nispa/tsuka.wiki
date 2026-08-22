@@ -1,1 +1,1 @@
-TSUKA v0.5.5 · [Repository](https://github.com/nispa/tsuka) · [Issues](https://github.com/nispa/tsuka/issues) · MIT License
+TSUKA v0.6.0 · [Repository](https://github.com/nispa/tsuka) · [Issues](https://github.com/nispa/tsuka/issues) · MIT License

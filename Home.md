@@ -19,6 +19,7 @@ agentic CLI in TypeScript, for local models (Ollama, llama.cpp/llama-server, Uns
 | [Security](Security) | Permission tiers, workspace jail, sandbox for self-authored tools |
 | [Memory](Memory) | Persistent shared memory: eviction engine, dedup, keyword search, architectural rationale |
 | [Benchmarks](Benchmarks) | Capability fingerprinting: /benchmark, the test DSL, scoring, tier derivation, effort sweep |
+| [MCP integration](MCP) | Plugging external MCP servers into the tool registry: config, naming, safety model |
 | [Use cases](Use-Cases) | Recipes and prompts across characters, roles and teams |
 | [Educational guide](Educational-Guide) | Building an agentic harness from scratch, milestone by milestone |
 
@@ -32,5 +33,6 @@ agentic CLI in TypeScript, for local models (Ollama, llama.cpp/llama-server, Uns
 | [Sicurezza](Sicurezza) | Livelli di permesso, workspace jail, sandbox dei tool auto-creati |
 | [Memoria](Memoria) | Memoria persistente condivisa: motore di eviction, dedup, ricerca keyword, razionale architetturale |
 | [Benchmark](Benchmark) | Capability fingerprinting: /benchmark, il DSL dei test, punteggi, derivazione del tier, sweep degli effort |
+| [Integrazione MCP](Integrazione-MCP) | Collegare server MCP esterni al registro dei tool: configurazione, naming, modello di sicurezza |
 | [Casi d'uso](Casi-d-Uso) | Ricette e prompt su personaggi, ruoli e team |
 | [Guida didattica](Guida-Didattica) | Costruire un harness agentico da zero, milestone per milestone |

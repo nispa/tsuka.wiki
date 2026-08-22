@@ -29,7 +29,7 @@ Available in the CLI REPL and in the TUI. Aliases behave exactly like the comman
 | `/provider` | — | Switch LLM provider (Ollama, OpenRouter, Unsloth) |
 | `/models` | `/model` | Select or switch the backend LLM model |
 | `/memory` | — | Manage and search the shared persistent memory |
-| `/effort` | — | Reasoning effort: none, low, medium, xhigh, auto |
+| `/effort` | — | Reasoning effort: none, low, medium, high, xhigh, auto |
 | `/layout` | — | TUI layout editor: presets, themes, widths, files explorer |
 | `/search-engine` | — | Configure the web search provider |
 
