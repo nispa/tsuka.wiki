@@ -26,7 +26,7 @@ Available in the CLI REPL and in the TUI. Aliases behave exactly like the comman
 | `/agent` | — | Choose or switch the agent persona |
 | `/role` | — | Set the operational role |
 | `/trait` | — | Set the communication style |
-| `/provider` | — | Switch LLM provider (Ollama, OpenRouter, Unsloth) |
+| `/provider` | — | Switch the configured LLM provider |
 | `/models` | `/model` | Select or switch the backend LLM model |
 | `/memory` | — | Manage and search the shared persistent memory |
 | `/effort` | — | Reasoning effort: none, low, medium, high, xhigh, auto |
