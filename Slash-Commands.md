@@ -8,6 +8,7 @@ Available in the CLI REPL and in the TUI. Aliases behave exactly like the comman
 
 | Command | Aliases | Description |
 |---|---|---|
+| `/sudo` | — | Session shell authorization: on / off / status |
 | `/stop` | `/abort`, `/cancel`, `/kill` | Stop the running agent activity or workflow |
 | `/clear` | — | Clear the conversation feed |
 | `/copy` | — | Copy the last assistant response to the OS clipboard |
