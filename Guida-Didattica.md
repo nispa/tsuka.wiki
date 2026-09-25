@@ -138,6 +138,7 @@ isolato.
 #### Aspetti critici da considerare fin dall'inizio:
 * **Tetto massimo ai round (`MAX_TOOL_ROUNDS`)**: i modelli linguistici (in particolare quelli più compatti) possono entrare in loop ricorsivi invocando ripetutamente gli stessi tool. È indispensabile definire un limite massimo di sicurezza (in TSUKA impostato di default a 15 round in `Agent.DEFAULT_MAX_TOOL_ROUNDS`, configurabile tramite `maxToolRounds`).
 * **Integrità formale della cronologia**: le API dei provider richiedono che a ogni `tool_call` corrisponda esattamente un messaggio di risposta `tool` con il medesimo `tool_call_id`. Se la cronologia viene alterata o troncata in modo scorretto, le chiamate successive falliranno sistematicamente.
+* **Compatibilità dei gateway**: il provider ritenta gli HTTP 429 con attesa limitata e cancellabile, rispettando `Retry-After` quando presente. I messaggi assistant privi sia di contenuto sia di tool call vengono scartati prima dell'invio: alcuni gateway rifiutano esplicitamente questa forma.
 
 ---
 
@@ -170,10 +171,10 @@ Per garantire la sicurezza del sistema host, ogni tool dichiara un livello di ri
 | Livello | Comportamento operativo | Esempi |
 |---|---|---|
 | `SAFE` | Esecuzione automatica trasparente senza interruzioni. | `read_file`, `list_dir`, `web_search` |
-| `RESTRICTED` | Richiede la conferma esplicita dell'utente (con opzione per autorizzare la sessione). | `write_file`, `delete_file`, `edit_file` |
+| `RESTRICTED` | Richiede la conferma esplicita dell'utente (`[y/N/always]`). `delete_file` richiede sempre conferma; `write_file` ed `edit_file` possono essere autorizzati anche con `/sudo on`. | `write_file`, `delete_file`, `edit_file` |
 | `DANGEROUS` | Richiede una conferma per esecuzione per default. `execute_command` può essere autorizzato esplicitamente per la sessione con `/sudo on`, azionato dall'utente. | `execute_command` |
 
-`/sudo` è intenzionalmente un controllo della sessione, non un tool dell'agente: un modello non può abilitarlo. Espone `execute_command` oltre i filtri di ruolo e tier e bypassa solo i suoi prompt; non eleva i privilegi del sistema operativo e non concede accesso ad altri tool. `/sudo off`, `/reset` e un nuovo runtime revocano il controllo.
+`/sudo` è intenzionalmente un controllo della sessione, non un tool dell'agente: un modello non può abilitarlo. Espone `execute_command`, `write_file` ed `edit_file` oltre i filtri di ruolo e tier e ne bypassa i prompt all'interno della workspace jail; non eleva i privilegi del sistema operativo, non concede accesso ad altri tool e non bypassa le conferme di `delete_file`. `/sudo off`, `/reset` e un nuovo runtime revocano il controllo.
 
 A questo meccanismo di autorizzazione si affiancano tre ulteriori barriere di sicurezza:
 1. **Workspace Sandbox (Jail)**: tutte le operazioni di lettura e scrittura su filesystem possono essere circoscritte alla cartella di lavoro configurata.
@@ -317,19 +318,19 @@ La gestione del team collaborativo supporta tre strategie principali:
 | **Momento della decisione** | Dinamica, dopo ogni singolo turno. | Globale, all'inizio del workflow. |
 | **Output prodotto** | L'agente designato per il turno successivo. | Un piano di lavoro strutturato in step sequenziali/paralleli. |
 | **Selezione agenti** | Limitata ai membri definiti nel team JSON. | Dinamica, selezionata tra **tutti** i personaggi installati. |
-| **Parallelismo** | No (sequenziale, un turno alla volta). | Sì, supporta blocchi `PARALLELO` concorrenti. |
+| **Parallelismo** | No (sequenziale, un turno alla volta). | Sì, supporta blocchi `PARALLEL` concorrenti. |
 | **Rilavorazione** | Progressiva turno dopo turno. | Verdetto del supervisore finale con riapertura mirata degli step. |
 
 #### Protocollo di comunicazione tra agenti
 Il coordinamento operativo si affida a tre tool dedicati con livello `SAFE`:
-* `report_status(status, summary, next_hint)`: notifica lo stato del turno (`COMPLETATO`, `DA_CONTINUARE`, `FALLITO`).
-* `route_next(agent, reason)`: utilizzato dall'orchestratore per designare il prossimo agente o dichiarare la `FINE`.
-* `cast_vote(vote, reason)`: impiegato nelle discussioni collegiali per approvare o richiedere modifiche (`APPROVO`, `MODIFICARE`, `RIFIUTO`).
+* `report_status(status, summary, next_hint)`: notifica lo stato del turno (`COMPLETED`, `CONTINUE`, `FAILED`).
+* `route_next(agent, reason)`: utilizzato dall'orchestratore per designare il prossimo agente o dichiarare la fine (`END`).
+* `cast_vote(vote, reason)`: impiegato nelle discussioni collegiali per approvare o richiedere modifiche (`APPROVE`, `REVISE`, `REJECT`).
 
 La risoluzione segue una gerarchia rigorosa: **Tool call esplicita → Parsing regex del testo (fallback) → Default di sicurezza**. Qualsiasi degradazione al livello di fallback genera un avviso visibile a terminale e viene tracciata nei log del workflow.
 
 #### Concorrenza e Blackboard di sessione
-Nei blocchi `PARALLELO` di `/goal` (eseguiti tramite `Promise.all` che comunque io ho disabilitato perché uso una sola GPU locale):
+Nei blocchi `PARALLEL` di `/goal` (eseguiti tramite `Promise.all` che comunque io ho disabilitato perché uso una sola GPU locale):
 * **Coda unificata dei permessi**: le richieste di autorizzazione interattiva vengono accodate ed elaborate una alla volta in modo deterministico.
 * **Workspace isolati di staging**: ogni ramo parallelo opera in una cartella temporanea dedicata isolata tramite `AsyncLocalStorage` (`withWorkspaceOverride`), riconciliando le modifiche al termine e segnalando eventuali conflitti su file condivisi.
 * **Blackboard di run (`blackboard.ts`)**: uno spazio condiviso temporaneo accessibile tramite i tool `post_note` e `read_notes` per consentire agli agenti dello stesso run di scambiarsi appunti, decisioni e artefatti intermedi senza inquinare la memoria a lungo termine.

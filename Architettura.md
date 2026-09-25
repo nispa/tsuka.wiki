@@ -10,7 +10,7 @@
   <p>Read in <a href="Architecture">🇬🇧 English</a></p>
 </div>
 
-> Questo documento descrive l'architettura tecnica, i principi di progettazione e l'organizzazione modulare del framework **TSUKA** (v0.8.0). Per le linee guida operative di contribuzione al codice si rimanda ad [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); per l'elenco dei task completati e pianificati, consultare [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
+> Questo documento descrive l'architettura tecnica, i principi di progettazione e l'organizzazione modulare del framework **TSUKA** (v0.9.0). Per le linee guida operative di contribuzione al codice si rimanda ad [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); per l'elenco dei task completati e pianificati, consultare [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
 >
 > 📊 **Metriche di sistema**: 30 tool · 20 comandi REPL · 21 ruoli · 9 tratti · 24 personaggi (agenti) · 10 team configurati · 89 suite di test automatici · Doppia interfaccia CLI & TUI.
 
@@ -283,7 +283,7 @@ Nei modelli di reasoning (es. DeepSeek R1, Qwen QwQ), il tempo di elaborazione d
 * **`pipeline`**: catena di montaggio a passaggio singolo in cui ogni stazione perfeziona l'output della precedente, con supporto per il loop di verifica oggettiva ([`src/core/loop.ts`](https://github.com/nispa/tsuka/blob/main/src/core/loop.ts)).
 * **`hybrid`**: inserisce round periodici di discussione e votazione formale (`cast_vote`) tra i cicli di lavoro operativo.
 
-### Concorrenza nei blocchi `PARALLELO` di `/goal`:
+### Concorrenza nei blocchi `PARALLEL` di `/goal`:
 Quando l'orchestratore emette sotto-compiti concorrenti, l'esecuzione avviene tramite `Promise.all`. L'isolamento è garantito da:
 * **Staging Filesystem Indipendente (`parallelWorkspace.ts`)**: ogni branch scrive su una directory temporanea isolata via `AsyncLocalStorage` (`withWorkspaceOverride`). La fusione finale applica un merge conservativo che evidenzia eventuali conflitti senza sovrascritture distruttive.
 * **Coda Atomica dei Permessi**: le richieste di autorizzazione interattiva vengono accodate, garantendo che i prompt utente non si sovrappongano mai a video.
@@ -380,7 +380,7 @@ TSUKA include una dashboard terminale grafica interattiva a componenti puri:
 * **Tabelle di Dispatch Data-Driven**: il comportamento sta in liste, non in catene di condizioni; estendere la TUI significa aggiungere una riga.
   * `src/tui/commands/`: tabella dei comandi slash (`registry.ts`) — nome, alias, descrizione e handler per ciascun comando, raggruppati in `sessionCommands` / `workflowCommands` / `configCommands`. `TuiCommandController` si limita a fare il parsing della riga e la lookup; `assertMenuCoverage()` impedisce che tabella e menu slash (`commands/menu.json`) divergano.
   * `src/tui/navigation.ts`: tabella delle schede — tasto funzione, etichette per larghezza e modale associata. Riga dell'header, zone di click del mouse e cheatsheet dell'help derivano tutte da qui: una scheda rinominata non può perdere la propria area cliccabile.
-  * `src/tui/layoutConfig.ts`: preset di layout, temi e ordine dei widget (`tui.layout.json`).
+  * `src/tui/layoutConfig.ts`: preset di layout, temi (default: LCARS) e ordine dei widget, salvati in `tui.layout.json` nella app home.
   * `src/tui/keybindings.json`: sequenze di escape grezze mappate sui nomi dei tasti.
 
 ---

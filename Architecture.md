@@ -10,7 +10,7 @@
   <p>Leggi in <a href="Architettura">🇮🇹 Italiano</a></p>
 </div>
 
-> This document describes the technical architecture, design principles, and modular structure of the **TSUKA** framework (v0.8.0). For codebase contribution guidelines, see [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); for completed and upcoming task backlogs, see [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
+> This document describes the technical architecture, design principles, and modular structure of the **TSUKA** framework (v0.9.0). For codebase contribution guidelines, see [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); for completed and upcoming task backlogs, see [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
 >
 > 📊 **System Metrics**: 30 native tools · 20 REPL commands · 21 roles · 9 traits · 24 characters (agents) · 10 preconfigured teams · 89 automated test suites · Dual CLI & TUI interfaces.
 
@@ -258,7 +258,7 @@ Global Pin (/effort) ──► Caller Override ──► Character ──► Rol
 ```
 
 * **Team Strategies**: `orchestrated` (supervisor routes each turn via `route_next`), `round-robin` (fixed cycle), `pipeline` (assembly line with acceptance loop in `loop.ts`), `hybrid` (discussion and voting).
-* **Parallel Workspace Isolation**: `PARALLELO` blocks execute concurrently via `Promise.all` in isolated staging folders (`AsyncLocalStorage`), followed by safe conflict-detecting file merges.
+* **Parallel Workspace Isolation**: `PARALLEL` blocks execute concurrently via `Promise.all` in isolated staging folders (`AsyncLocalStorage`), followed by safe conflict-detecting file merges.
 
 ---
 
@@ -334,7 +334,7 @@ TSUKA features a zero-flicker, Component-Driven terminal user interface:
 * **Data-Driven Dispatch Tables**: behaviour lives in lists, not in conditional chains, so extending the TUI means adding a row.
   * `src/tui/commands/`: the slash command table (`registry.ts`) — name, aliases, description and handler per command, grouped in `sessionCommands` / `workflowCommands` / `configCommands`. `TuiCommandController` only parses the line and looks it up; `assertMenuCoverage()` keeps the table and the slash menu (`commands/menu.json`) from drifting apart.
   * `src/tui/navigation.ts`: the tab table — function key, per-width labels, and the modal each tab toggles. The header row, the mouse click zones and the help cheatsheet all derive from it, so a relabelled tab cannot lose its click target.
-  * `src/tui/layoutConfig.ts`: layout presets, themes and widget order (`tui.layout.json`).
+  * `src/tui/layoutConfig.ts`: layout presets, themes (default: LCARS) and widget order, saved to `tui.layout.json` in the app home.
   * `src/tui/keybindings.json`: raw escape sequences mapped to key names.
 
 ---
