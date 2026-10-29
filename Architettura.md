@@ -10,7 +10,7 @@
   <p>Read in <a href="Architecture">🇬🇧 English</a></p>
 </div>
 
-> Questo documento descrive l'architettura tecnica, i principi di progettazione e l'organizzazione modulare del framework **TSUKA** (v0.9.0). Per le linee guida operative di contribuzione al codice si rimanda ad [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); per l'elenco dei task completati e pianificati, consultare [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
+> Questo documento descrive l'architettura tecnica, i principi di progettazione e l'organizzazione modulare del framework **TSUKA** (v0.9.1). Per le linee guida operative di contribuzione al codice si rimanda ad [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); per l'elenco dei task completati e pianificati, consultare [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
 >
 > 📊 **Metriche di sistema**: 30 tool · 20 comandi REPL · 21 ruoli · 9 tratti · 24 personaggi (agenti) · 10 team configurati · 89 suite di test automatici · Doppia interfaccia CLI & TUI.
 
@@ -391,6 +391,7 @@ TSUKA include una dashboard terminale grafica interattiva a componenti puri:
 * **Workspace Jail**: tutte le operazioni su filesystem sono confinate all'interno del percorso `workspaceRoot`.
 * **Protezione Credenziali**: censura preventiva automatica delle variabili d'ambiente riservate (`KEY`, `SECRET`, `TOKEN`, `PASSWORD`, `CREDENTIAL`, `AUTH`).
 * **Self-Authoring Opt-in**: `create_tool` e i moduli custom eseguibili sono disabilitati per default. Quando abilitati esplicitamente, tutti i tool generati sono DANGEROUS e girano in un processo Node separato con il permission model (`src/tools/customToolRunner.ts`): file solo nel workspace, niente rete né sottoprocessi, ambiente vuoto, limiti di tempo, memoria e output.
+* **Contratto di sandbox di esecuzione** (`src/safety/sandbox/`): `execute_command` mantiene la policy dell'esecuzione (timeout, annullamento, tetto dell'output, messaggi) e ottiene il processo da un backend `ExecutionSandbox` scelto con `sandbox.backend` in `tsuka.config.json`. Il contratto consegna al backend comando, `cwd` e un ambiente senza credenziali (`buildChildEnv`) e restituisce stream di output neutri, una promessa d'uscita e un `terminate(grace)` sull'intero albero; `describe()` dice se il backend è disponibile e, se no, perché. Backend di serie: `host` (default; la shell della piattaforma lanciata direttamente, con i privilegi dell'utente: contenimento, non una jail) e `mxc` (`mxcSandbox.ts`: la stessa shell dentro un container Microsoft eXecution Containers, filesystem limitato al workspace, rete negata per default; l'SDK opzionale è caricato solo quando serve e raggiunto solo tramite tipi strutturali). Un backend sconosciuto o non disponibile rifiuta il comando senza eseguirlo e non ricade mai su `host`. Il backend attivo è riportato da `describeActiveSandbox()` nel banner della CLI, nella TUI, in `/info` e nei workflow log; dettagli in [sicurezza](Sicurezza).
 
 ---
 

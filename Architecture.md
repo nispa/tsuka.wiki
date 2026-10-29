@@ -10,7 +10,7 @@
   <p>Leggi in <a href="Architettura">🇮🇹 Italiano</a></p>
 </div>
 
-> This document describes the technical architecture, design principles, and modular structure of the **TSUKA** framework (v0.9.0). For codebase contribution guidelines, see [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); for completed and upcoming task backlogs, see [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
+> This document describes the technical architecture, design principles, and modular structure of the **TSUKA** framework (v0.9.1). For codebase contribution guidelines, see [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); for completed and upcoming task backlogs, see [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
 >
 > 📊 **System Metrics**: 30 native tools · 20 REPL commands · 21 roles · 9 traits · 24 characters (agents) · 10 preconfigured teams · 89 automated test suites · Dual CLI & TUI interfaces.
 
@@ -345,6 +345,7 @@ TSUKA features a zero-flicker, Component-Driven terminal user interface:
 * **Workspace Jail**: file operations are restricted to `workspaceRoot`.
 * **Credential Masking**: automatic redaction of sensitive environment keys.
 * **Opt-in Self-Authoring**: `create_tool` and executable custom modules are disabled by default. When explicitly enabled, all generated tools are DANGEROUS and run in a separate Node process under the permission model (`src/tools/customToolRunner.ts`): workspace-only filesystem, no network or child processes, empty environment, time/memory/output limits.
+* **Execution Sandbox Contract** (`src/safety/sandbox/`): `execute_command` keeps the policy of a run (timeout, cancellation, output cap, messages) and obtains the process from an `ExecutionSandbox` backend selected by `sandbox.backend` in `tsuka.config.json`. The contract hands the backend a command, a `cwd` and a credential-free environment (`buildChildEnv`) and gets back neutral output streams, an exit promise and a tree-wide `terminate(grace)`; `describe()` reports availability and the reason when missing. Built-in backends: `host` (default; the platform shell started directly, with the user's privileges: containment, not a jail) and `mxc` (`mxcSandbox.ts`: the same shell inside a Microsoft eXecution Containers container, workspace-only filesystem, network denied by default; the optional SDK is loaded lazily and reached only through structural types). An unknown or unavailable backend refuses the command without running it; it never falls back to `host`. The active backend is reported by `describeActiveSandbox()` in the CLI banner, the TUI, `/info` and workflow logs; details in [security](Security).
 
 ---
 
