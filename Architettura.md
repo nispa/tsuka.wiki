@@ -10,9 +10,9 @@
   <p>Read in <a href="Architecture">🇬🇧 English</a></p>
 </div>
 
-> Questo documento descrive l'architettura tecnica, i principi di progettazione e l'organizzazione modulare del framework **TSUKA** (v0.9.1). Per le linee guida operative di contribuzione al codice si rimanda ad [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); per l'elenco dei task completati e pianificati, consultare [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
+> Questo documento descrive l'architettura tecnica, i principi di progettazione e l'organizzazione modulare del framework **TSUKA** (v0.10.0). Per le linee guida operative di contribuzione al codice si rimanda ad [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); per l'elenco dei task completati e pianificati, consultare [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
 >
-> 📊 **Metriche di sistema**: 30 tool · 20 comandi REPL · 21 ruoli · 9 tratti · 24 personaggi (agenti) · 10 team configurati · 89 suite di test automatici · Doppia interfaccia CLI & TUI.
+> 📊 **Metriche di sistema**: 30 tool · 20 comandi REPL · 21 ruoli · 9 tratti · 24 personaggi (agenti) · 11 team configurati · 89 suite di test automatici · Doppia interfaccia CLI & TUI.
 
 ---
 
@@ -100,6 +100,12 @@ La codebase è organizzata in quattro layer indipendenti con chiare responsabili
 | **Safety** | `src/safety/` | Definisce i livelli di rischio (`SAFE`, `RESTRICTED`, `DANGEROUS`), gestisce la coda asincrona di autorizzazione e applica la jail sul filesystem. |
 | **CLI** | `src/cli/` | Implementa il loop REPL, il dispatch dei comandi slash, la barra di stato animata e il renderer ANSI/Markdown. Rappresenta *uno* dei possibili client dell'infrastruttura core. |
 
+### Tool call emesse come testo (T26.5)
+Quando una risposta non ha tool call native ma la richiesta offriva tool, l'`Agent` la passa a `recoverTextToolCalls` ([`src/core/provider/textToolCalls.ts`](https://github.com/nispa/tsuka/blob/main/src/core/provider/textToolCalls.ts)): una tabella di formati (`<tool_call>`, `<function=name>`, `[TOOL_CALLS]`, JSON che è l'intera risposta o JSON recintato). Le chiamate accettate (nome offerto, argomenti oggetto JSON) diventano `toolCalls` native con id sintetici, il wrapper esce da `content` e `ChatResponse.toolCallsRecovered` registra il formato. L'`Agent` emette un evento `tool_calls_recovered` per turno; in `/team` finisce anche nel `protocolLog` del workflow log. Il percorso nativo resta intatto e il provider resta un trasporto fedele.
+
+### Risposte tagliate (T26.11)
+L'accumulatore dello stream (`streamAccumulator.ts`, e il percorso non streaming in `llmProvider.ts`) legge il `finish_reason` del server e lo espone invariato come `ChatResponse.finishReason`; `undefined` significa che il server non lo ha riportato. Nel loop, [`src/core/cutResponse.ts`](https://github.com/nispa/tsuka/blob/main/src/core/cutResponse.ts) giudica tagliata una risposta quando `finishReason === 'length'` oppure, in sua assenza, quando `jsonRepair` ha dovuto inventare la coda mancante degli argomenti di una chiamata (`isTruncated`, solo strategia 5; newline non escapati, virgole finali e recinti restano riparati ed eseguiti). Un batch tagliato non esegue **nessuna** chiamata: ognuna riceve un messaggio `tool` di errore (le coppie `tool_call`/`tool` restano valide), gli argomenti salvati vengono scartati e il round conta contro il tetto dei round. L'errore chiede al modello di scrivere a pezzi di al più ~K byte con `write_file` resumable, dove K = `maxTokens` realmente inviato x caratteri per token calibrati x `AGENT_DEFAULTS.cutChunkBudgetRatio`. Dopo `TOOLS_DEFAULTS.maxConsecutiveValidationErrors` round tagliati consecutivi il turno si ferma (`cutLimitStopMessage`). Un avviso `response_truncated` per turno; una risposta di solo testo tagliata resta la risposta.
+
 ### Disaccoppiamento dell'I/O: `AgentEvents` e `logSink`
 Il livello core non invoca mai direttamente `console.log` o stream TTY:
 * Le esecuzioni dell'agente notificano gli avanzamenti all'interfaccia tramite contratti di evento (`onChunk`, `onStats`, `onEvent`, `AbortSignal` in `agentEvents.ts`).
@@ -114,10 +120,10 @@ Ogni iterazione dell'utente all'interno del REPL o di un workflow attraversa sei
 
 1. **Assemblaggio dinamico del prompt (`loadSystemPrompt`, `src/core/personas.ts`)**: Concatena l'identità del personaggio, il system prompt del ruolo, le direttive stilistiche del tratto, i fatti estratti dalla memoria per rilevanza semantica e l'elenco testuale dei tool abilitati (omesso se il modello dispone di function calling nativo certificato). Il catalogo persona appartiene al core; `src/cli/shared.ts` è soltanto un barrel compatibile.
 2. **Filtraggio adattivo dei tool (`registry.listForLLM`)**: Applica un doppio filtro su ciascun tool: deve appartenere alla lista `allowedTools` del ruolo attivo e rispettare il `requiredTier` associato al modello corrente per il livello di reasoning effort selezionato.
-3. **Potatura della cronologia (`pruneHistory`)**: Verifica che i token totali della cronologia rientrino nel budget (`maxHistoryTokens`). In caso di eccedenza, elimina progressivamente i messaggi più remoti preservando rigorosamente la coerenza tra coppie `tool_call` e risposte `tool`.
-4. **Invocazione LLM in streaming (`provider.chatWithTools`)**: Trasmette il payload al backend OpenAI-compatible, separando in tempo reale il flusso di reasoning (`<think>`) dal contenuto effettivo (`content`).
+3. **Potatura della cronologia (`pruneHistory`)**: Verifica che i token totali della cronologia rientrino nel budget (`maxHistoryTokens`). La potatura è a isteresi: sotto la soglia alta (finestra meno margine) non toglie nulla; superata, taglia in un solo passo fino alla soglia bassa (`historyPruneTargetRatio`), così il prefisso del prompt resta stabile e la KV cache del server è riusata. Prima del taglio il tratto in uscita viene riassunto in un solo messaggio `[Previous conversation summary]` (`compactHistory`, `src/core/historyCompaction.ts`), con ripiego sulla potatura semplice e avviso visibile se il riassunto fallisce. Le coppie `tool_call` / `tool` restano coerenti. Ogni richiesta porta un `max_tokens` calcolato per round da finestra e prompt stimato.
+4. **Invocazione LLM in streaming (`provider.chatWithTools`)**: Trasmette il payload al backend OpenAI-compatible, separando in tempo reale il flusso di reasoning (`<think>`) dal contenuto effettivo (`content`) e registrando il `finish_reason` del server.
 5. **Validazione ed esecuzione dei tool**: Se il modello emette chiamate a tool, i parametri vengono verificati contro il relativo JSON Schema. Il `PermissionManager` autorizza o sospende l'azione richiedendo conferma all'utente. Il risultato ottenuto viene troncato a dimensione di sicurezza (`capForContext`).
-6. **Re-iniezione e prosecuzione**: I risultati dei tool vengono aggiunti alla cronologia con ruolo `tool`, riavviando il ciclo fino all'emissione di una risposta testuale finale o all'esaurimento dei round massimi.
+6. **Re-iniezione e prosecuzione**: I risultati dei tool vengono aggiunti alla cronologia con ruolo `tool`, riavviando il ciclo fino all'emissione di una risposta testuale finale o all'esaurimento dei round massimi. Oltre al tetto dei round, il turno si ferma anche dopo errori di validazione ripetuti su un tool (T23.14) o dopo risposte tagliate ripetute (T26.11), entrambi limitati da `TOOLS_DEFAULTS.maxConsecutiveValidationErrors`.
 
 ---
 
@@ -222,8 +228,8 @@ TSUKA implementa una netta separazione tra i tre livelli di stato dell'applicazi
 
 Per garantire l'efficacia operativa anche su modelli con context window contenute (8k–32k token), TSUKA applica tre livelli progressivi di difesa:
 
-1. **Limitazione preventiva dell'output dei tool (`capForContext`)**: Qualsiasi output generato da un tool che eccede `maxToolResultTokens` (default 4.000 token) viene troncato restituendo le porzioni iniziale e finale, unite da un messaggio che indica come paginare il contenuto residuo (es. tramite i parametri `offset` e `limit` di `read_file`).
-2. **Potatura token-driven della cronologia (`pruneHistory`)**: La riduzione della cronologia si orienta primariamente sul consumo reale di token (`maxHistoryTokens`), calcolato tramite stima calibrata a runtime sui metadati `usage.prompt_tokens`. Il conteggio dei messaggi (`maxHistoryMessages = 500`) agisce solo come soglia di sicurezza secondaria.
+1. **Limitazione preventiva dell'output dei tool (`capForContext`)**: Qualsiasi output generato da un tool che eccede `min(maxToolResultTokens, 20% della finestra)` (tetto di default 4.000 token, minimo 500; applicato una sola volta in `executeToolRound`) viene troncato restituendo le porzioni iniziale e finale, unite da un messaggio che indica come paginare il contenuto residuo (es. tramite i parametri `offset` e `limit` di `read_file`).
+2. **Potatura token-driven della cronologia (`pruneHistory`)**: La riduzione della cronologia si orienta primariamente sul consumo reale di token (`maxHistoryTokens`), calcolato tramite stima calibrata a runtime sui metadati `usage.prompt_tokens`, con soglie alta/bassa e compattazione con riassunto nel loop. Il conteggio dei messaggi (`maxHistoryMessages = 500`) agisce solo come soglia di sicurezza secondaria.
 3. **Rilevamento dinamico della finestra del server**: All'avvio, l'harness interroga il server locale attivo (llama-server `/props`, Ollama `/api/show`, OpenRouter `context_length`) per impostare automaticamente il budget massimo di token in base all'effettiva capacità del modello allocato.
 
 ---
@@ -254,7 +260,7 @@ Nei modelli di reasoning (es. DeepSeek R1, Qwen QwQ), il tempo di elaborazione d
 └────────────────────────────────────────────────────────┘
 ```
 
-* **Accoppiamento Tier-Effort**: La profilazione dei modelli (`/benchmark`) valuta le prestazioni su ciascuno dei quattro livelli di effort. Cambiare effort a runtime tramite `/effort` può modificare il tier assegnato al modello, abilitando o disabilitando coerentemente i tool associati.
+* **Accoppiamento Tier-Effort**: La profilazione dei modelli (`/benchmark`) valuta le prestazioni su ciascuno dei cinque livelli di effort. Cambiare effort a runtime tramite `/effort` può modificare il tier assegnato al modello, abilitando o disabilitando coerentemente i tool associati.
 * **Doppio controllo di timeout**: Il provider applica `FIRST_TOKEN_TIMEOUT_MS` (attesa massima per l'avvio della risposta) e `MAX_GENERATION_MS` (`llmTimeoutMs`, tempo massimo complessivo per l'intero output).
 
 ---
@@ -316,13 +322,15 @@ Il catalogo è interamente dichiarativo in `providers.json`: ogni voce definisce
 
 La capability `capabilities.freeModels` abilita il filtro dei modelli gratuiti tramite alias, suffissi e metadati di prezzo zero. Se non è dichiarata, CLI e TUI non mostrano l'opzione: nessuna policy confronta il nome del provider.
 
+Le capability `capabilities.forcedToolChoice` e `capabilities.jsonSchema` (booleani, conta solo `true`) dichiarano quali richieste di decodifica vincolata (T26.7) il backend fa rispettare davvero. `ChatOptions.requireTool` / `ChatOptions.responseSchema` portano l'intenzione del chiamante; `LLMProvider` custodisce la capability (impostata da costruttore e `reconfigure`, letta con `getConstraintSupport()`) e `wireFormat.ts` emette `tool_choice` / `response_format` solo se dichiarata e applicabile, altrimenti il payload non cambia. È dichiarata e non rilevata perché Ollama accetta `tool_choice` e lo ignora in silenzio. Rilasciato: `unsloth` entrambe, `ollama` solo `jsonSchema`, gli altri nessuna finché non misurati. La misura è `probeConstraints` (`src/core/provider/constraintProbe.ts`, T26.12): ogni vincolo è richiesto su un prompt che invita a rispondere a parole e accoppiato a un controllo senza vincolo, e conta come rispettato solo se la risposta vincolata ha la forma e il controllo no (altrimenti `inconclusive`); rifiutato (4xx), non disponibile (modello non servito) ed errore sono verdetti distinti. Legge `finish_reason`, chiede i vincoli con `ChatOptions.diagnosticForceConstraints` (impostata solo dal probe), restituisce un risultato puro, non parte mai da solo e non salva nulla; i valori dichiarati in `providers.json` derivano da questa misura, eseguita con lo script `scripts/probe-constrained.ts`. Dentro `/benchmark` lo stesso probe gira una volta per coppia server + modello e il risultato è salvato in `models_profile.json`; un flag misurato sostituisce quello dichiarato per quella coppia (`resolveConstraintSupport`, installata sul provider come `ConstraintResolver` e quindi rivalutata a ogni richiesta). `/info` elenca i vincoli attivi e se ciascuno è misurato (con la data) o dichiarato.
+
 ---
 
 ## 11. Mappa dei Moduli Core
 
 | Modulo / Sottosistema | File sorgente | Ruolo architetturale |
 |---|---|---|
-| **Agent** | `src/core/agent.ts` | Ciclo ReAct, potatura token-driven, compressione, risoluzione tool differiti e gestione eventi. |
+| **Agent** | `src/core/agent.ts` | Ciclo ReAct, potatura a isteresi, compattazione nel loop, risoluzione tool differiti e gestione eventi. |
 | **Provider Client** | `src/core/provider/` | Client HTTP OpenAI (`llmProvider.ts`), contratti di protocollo (`types.ts`), timeout e rinnovo interattivo (`timeouts.ts`), sink di telemetria (`telemetry.ts`) e profili di sampling (`sampling.ts`). |
 | **Motore Memoria** | `src/core/memory/` | Contratto pluggabile `MemoryBackend` (`types.ts`), scoring BM25 puro (`bm25.ts`), decadimento ed eviction (`retention.ts`), `JsonMemoryBackend` (`jsonBackend.ts`), registro backend (`registry.ts`) e facade `MemoryStore`. |
 | **Configurazione** | `src/core/config/` | Tipi di configurazione applicativa (`types.ts`), validatore dei profili di sampling (`sampling.ts`) e `ConfigManager` (`manager.ts`). |
@@ -380,7 +388,7 @@ TSUKA include una dashboard terminale grafica interattiva a componenti puri:
 * **Tabelle di Dispatch Data-Driven**: il comportamento sta in liste, non in catene di condizioni; estendere la TUI significa aggiungere una riga.
   * `src/tui/commands/`: tabella dei comandi slash (`registry.ts`) — nome, alias, descrizione e handler per ciascun comando, raggruppati in `sessionCommands` / `workflowCommands` / `configCommands`. `TuiCommandController` si limita a fare il parsing della riga e la lookup; `assertMenuCoverage()` impedisce che tabella e menu slash (`commands/menu.json`) divergano.
   * `src/tui/navigation.ts`: tabella delle schede — tasto funzione, etichette per larghezza e modale associata. Riga dell'header, zone di click del mouse e cheatsheet dell'help derivano tutte da qui: una scheda rinominata non può perdere la propria area cliccabile.
-  * `src/tui/layoutConfig.ts`: preset di layout, temi (default: LCARS) e ordine dei widget, salvati in `tui.layout.json` nella app home.
+  * `src/tui/layoutConfig.ts`: preset di layout, temi (default: LCARS) e ordine dei widget, salvati in `tui.layout.json` nella app home. Ogni tema definisce gli stessi ruoli semantici di colore (`THEME_ROLES`: text, muted, accent, ok, warn, error, ...); viste e widget dipingono tramite `themeInk.ts` senza mai nominare una tinta, così un tema ridisegna insieme cornici, widget, badge e chat.
   * `src/tui/keybindings.json`: sequenze di escape grezze mappate sui nomi dei tasti.
 
 ---
@@ -435,6 +443,7 @@ In conformità alle **Direttive 8, 9 e 10 di `AGENTS.md`**, la Fase 8 ha trasfor
    - `toolRound.ts`: esecuzione ordinata delle chiamate a tool ed emissione eventi.
    - `reactState.ts`: macchina a stati deterministica del ciclo ReAct.
    - `reasoningTrace.ts`: isolamento della persistenza CoT (`memory/thinking/*.md`).
+   - `historyCompaction.ts`: compattazione con riassunto della testa della cronologia; `toolRoundsPolicy.ts`: decisioni al tetto dei round; `contextDelegation.ts`: delega a un sub-agent sotto pressione di contesto; `turnStats.ts`: statistiche del turno.
 3. **Contratti Stretti per i Tool (`src/tools/`)**:
    - Interfacce `IToolRegistry`, `Tool`, `ToolExecutionContext` e `ToolSchemaData` in `types.ts`.
    - Pipeline di esecuzione in `execution.ts`, validazione schema in `schema.ts`, tier policy in `tierPolicy.ts`.

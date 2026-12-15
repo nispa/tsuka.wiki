@@ -53,6 +53,8 @@ Il comando `/team` avvia una sessione operativa in cui gli agenti collaborano su
 
 Nella TUI, Tab completa l'identificativo del team dopo `/team`.
 
+La [guida ai team](https://github.com/nispa/tsuka/blob/main/docs/teams-it.md) spiega come funziona un run e cosa fa ciascun team incluso.
+
 ### Le 4 strategie di coordinamento (`mode`):
 1. **`orchestrated` (consigliata)**: un agente supervisore dedicato (`orchestrator`, es. `pike`) riceve un digest dei progressi ad ogni turno e decide chi far intervenire tramite il tool `route_next(agent, reason)` (o dichiara `END`).
 2. **`round-robin`**: sequenza ciclica fissa tra i membri del team per un massimo di round (`teamMaxRounds`, default 3).
@@ -65,6 +67,7 @@ Nella TUI, Tab completa l'identificativo del team dopo `/team`.
 * `cast_vote(vote, reason)`: voto di approvazione nelle discussioni di squadra (`APPROVE`, `REVISE`, `REJECT`).
 * *Risoluzione gerarchica*: **Tool call → Regex testuale di fallback (`STATUS:`) → Default di sicurezza** (con segnalazione visiva di degrado).
 * *Vocabolario del protocollo*: ogni token (`STATUS:`, `VOTE:`, `AGENT:`, `PARALLEL`, `END` e i valori enum sopra) è un identificatore inglese fisso, definito una sola volta in `src/core/protocolTokens.ts` e mai tradotto, qualunque sia la lingua in cui rispondono gli agenti (T14.25).
+* *Decodifica vincolata (T26.7)*: il turno `route_next` dell'orchestratore è a chiamata unica, quindi chiede `tool_choice` su quella funzione. Il turno di discussione hybrid no: chiede un'opinione e un voto, quindi `cast_vote` resta offerto con il ripiego regex. Sui backend che dichiarano `forcedToolChoice` (Unsloth Studio) il ripiego testuale non scatta; altrove nulla cambia. Anche i turni di lavoro dei membri non sono mai forzati: devono usare tool veri prima di `report_status`.
 
 ### Blackboard di Run (`post_note` / `read_notes`):
 Spazio temporaneo condiviso tra i membri di uno stesso run (isolato tramite `AsyncLocalStorage`) per scambiare decisioni intermedie, note e artefatti senza inquinare la memoria a lungo termine.

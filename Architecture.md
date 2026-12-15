@@ -10,9 +10,9 @@
   <p>Leggi in <a href="Architettura">🇮🇹 Italiano</a></p>
 </div>
 
-> This document describes the technical architecture, design principles, and modular structure of the **TSUKA** framework (v0.9.1). For codebase contribution guidelines, see [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); for completed and upcoming task backlogs, see [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
+> This document describes the technical architecture, design principles, and modular structure of the **TSUKA** framework (v0.10.0). For codebase contribution guidelines, see [`AGENTS.md`](https://github.com/nispa/tsuka/blob/main/AGENTS.md); for completed and upcoming task backlogs, see [`TASKS.md`](https://github.com/nispa/tsuka/blob/main/TASKS.md).
 >
-> 📊 **System Metrics**: 30 native tools · 20 REPL commands · 21 roles · 9 traits · 24 characters (agents) · 10 preconfigured teams · 89 automated test suites · Dual CLI & TUI interfaces.
+> 📊 **System Metrics**: 30 native tools · 20 REPL commands · 21 roles · 9 traits · 24 characters (agents) · 11 preconfigured teams · 89 automated test suites · Dual CLI & TUI interfaces.
 
 ---
 
@@ -100,6 +100,12 @@ The codebase is organized into four independent layers with clear separation of 
 | **Safety** | `src/safety/` | Defines risk tiers (`SAFE`, `RESTRICTED`, `DANGEROUS`), manages async permission queues, and enforces workspace path sandboxing. |
 | **CLI** | `src/cli/` | Implements the REPL loop, slash command router, animated statusline, and ANSI/Markdown stream renderer. Operates as *one* possible client to the core engine. |
 
+### Text-Borne Tool Calls (T26.5)
+When a response carries no native tool calls but the request offered tools, `Agent` runs it through `recoverTextToolCalls` ([`src/core/provider/textToolCalls.ts`](https://github.com/nispa/tsuka/blob/main/src/core/provider/textToolCalls.ts)): a table of formats (`<tool_call>`, `<function=name>`, `[TOOL_CALLS]`, whole-reply JSON or fenced JSON). Accepted calls (offered name, JSON-object arguments) become native `toolCalls` with synthetic ids, the wrapper leaves `content`, and `ChatResponse.toolCallsRecovered` records the format. The `Agent` emits one `tool_calls_recovered` event per turn; in `/team` it is also written to the workflow log's `protocolLog`. The native path is untouched, and the provider stays a faithful transport.
+
+### Cut Responses (T26.11)
+The stream accumulator (`streamAccumulator.ts`, and the non-streaming path in `llmProvider.ts`) reads the server's `finish_reason` and exposes it, unchanged, as `ChatResponse.finishReason`; `undefined` means the server reported none. In the loop, [`src/core/cutResponse.ts`](https://github.com/nispa/tsuka/blob/main/src/core/cutResponse.ts) decides a response was cut when `finishReason === 'length'` or, without it, when `jsonRepair` had to invent the missing tail of a call's arguments (`isTruncated`, strategy 5 only; unescaped newlines, trailing commas and fences are still repaired and executed). A cut batch executes **no** call: every call gets an error tool message (so `tool_call`/`tool` pairs stay valid), its stored arguments are dropped, and the round counts against the round ceiling. The error tells the model to write in chunks of at most ~K bytes with resumable `write_file`, where K = `maxTokens` actually sent x calibrated characters per token x `AGENT_DEFAULTS.cutChunkBudgetRatio`. After `TOOLS_DEFAULTS.maxConsecutiveValidationErrors` consecutive cut rounds the turn stops (`cutLimitStopMessage`). One `response_truncated` warning per turn; a text-only cut answer stays the answer.
+
 ### I/O Decoupling: `AgentEvents` and `logSink`
 The core engine never writes directly to `console.log` or TTY streams:
 * Agent runs broadcast life-cycle updates through event contracts (`onChunk`, `onStats`, `onEvent`, `AbortSignal` in `agentEvents.ts`).
@@ -114,10 +120,10 @@ Every user iteration in the REPL or within a workflow follows six deterministic 
 
 1. **Dynamic Prompt Assembly (`loadSystemPrompt`, `src/core/personas.ts`)**: Concatenates character identity, role system prompt, trait stylistic directives, semantically relevant memory facts, and the textual tool catalog (omitted if the model has verified native function calling). The persona catalog belongs to core; `src/cli/shared.ts` remains only as a compatibility barrel.
 2. **Adaptive Tool Filtering (`registry.listForLLM`)**: Applies a dual-filter: tools must belong to the active role's `allowedTools` list and satisfy the model's capability tier at the current reasoning effort level.
-3. **Token-Driven History Pruning (`pruneHistory`)**: Verifies that total history tokens fit within `maxHistoryTokens`. Removes older messages while strictly maintaining integrity between `tool_call` and `tool` response pairs.
-4. **Streaming LLM Invocation (`provider.chatWithTools`)**: Sends payload to the OpenAI-compatible backend, parsing `<think>` reasoning chunks separately from visible `content`.
+3. **Token-Driven History Pruning (`pruneHistory`)**: Verifies that total history tokens fit within `maxHistoryTokens`. Pruning has hysteresis: nothing is removed below the high watermark (window minus headroom); once crossed, history is cut to the low watermark (`historyPruneTargetRatio`) in one step, keeping the prompt prefix stable for KV-cache reuse. Before the cut, the dropped segment is summarized into one `[Previous conversation summary]` message (`compactHistory`, `src/core/historyCompaction.ts`), falling back to the plain prune with a visible warning if the summary fails. Tool-call/`tool` pairs stay intact. Each request carries a per-round `max_tokens` derived from the window and the estimated prompt.
+4. **Streaming LLM Invocation (`provider.chatWithTools`)**: Sends payload to the OpenAI-compatible backend, parsing `<think>` reasoning chunks separately from visible `content` and recording the server's `finish_reason`.
 5. **Tool Validation & Execution**: Tool calls are validated against their JSON Schema contracts. `PermissionManager` prompts the user if necessary. Tool outputs are safely truncated to context bounds (`capForContext`).
-6. **Re-injection & Continuation**: Results are appended with role `tool`, re-triggering the loop until the model outputs text or exhausts rounds.
+6. **Re-injection & Continuation**: Results are appended with role `tool`, re-triggering the loop until the model outputs text or exhausts rounds. Besides the round ceiling, a turn also stops after repeated parameter-validation errors on one tool (T23.14) or repeated cut responses (T26.11), both bounded by `TOOLS_DEFAULTS.maxConsecutiveValidationErrors`.
 
 ---
 
@@ -221,8 +227,8 @@ TSUKA implements three distinct state layers:
 
 TSUKA uses three progressive defenses against context saturation:
 
-1. **Tool Result Capping (`capForContext`)**: Tool outputs exceeding `maxToolResultTokens` (default 4,000) are truncated with head/tail preservation and instructions on how to paginate (e.g. `offset`/`limit` in `read_file`).
-2. **Token-Driven Pruning (`pruneHistory`)**: History truncation operates on estimated token count (`maxHistoryTokens`), auto-calibrated dynamically against real `usage.prompt_tokens`.
+1. **Tool Result Capping (`capForContext`)**: Tool outputs exceeding `min(maxToolResultTokens, 20% of the window)` (default cap 4,000, floor 500; applied once in `executeToolRound`) are truncated with head/tail preservation and instructions on how to paginate (e.g. `offset`/`limit` in `read_file`).
+2. **Token-Driven Pruning (`pruneHistory`)**: History truncation operates on estimated token count (`maxHistoryTokens`), auto-calibrated dynamically against real `usage.prompt_tokens`, with high/low watermarks and in-loop summary compaction.
 3. **Server Window Auto-Detection**: At startup, TSUKA detects real context limits from server endpoints (llama-server `/props`, Ollama `/api/show`, OpenRouter `context_length`).
 
 ---
@@ -269,6 +275,7 @@ A unified client using the **OpenAI SDK** interfaces with local and remote endpo
 * **RAM/VRAM Priority**: automatically attaches to the model already loaded in memory (`/api/ps` in Ollama, `loaded` in Unsloth/LM Studio) to avoid redundant weights reloading.
 * **Data-driven provider catalogue (`providers.json`)**: endpoint, display name, default model, `LOCAL`/`CLOUD` class, API-key environment variable, and optional capabilities are data. Core policy consumes only the class and capability contracts. The active provider and per-install model/endpoint overrides remain in `tsuka.config.json`.
 * **Declarative capabilities**: a provider can expose a free-model filter through `capabilities.freeModels` (aliases, suffixes, and zero-price metadata). Providers without that capability do not show the option; no provider name is checked in core, CLI, or TUI policy.
+* **Constrained decoding (T26.7)**: `capabilities.forcedToolChoice` and `capabilities.jsonSchema` (booleans, only `true` counts) declare which constraint requests the backend really enforces. `ChatOptions.requireTool` / `ChatOptions.responseSchema` carry the caller's intent; `LLMProvider` holds the capability (set by constructor/`reconfigure`, `getConstraintSupport()`) and `wireFormat.ts` emits `tool_choice` / `response_format` only when declared and applicable, otherwise the payload is unchanged. Declared rather than probed because Ollama accepts `tool_choice` and silently ignores it. Shipped: `unsloth` both, `ollama` `jsonSchema` only, others none until measured. The measurement is `probeConstraints` (`src/core/provider/constraintProbe.ts`, T26.12): each constraint is requested on a prose-inviting prompt and paired with an unconstrained control, and counts as enforced only if the constrained reply has the shape and the control does not (otherwise `inconclusive`); rejected (4xx), unavailable (model not served) and error are separate verdicts. It reads `finish_reason`, requests the constraints through `ChatOptions.diagnosticForceConstraints` (set by the probe only), returns a pure result, never runs automatically and saves nothing; the values declared in `providers.json` come from it, run through the `scripts/probe-constrained.ts` wrapper. Inside `/benchmark` the same probe runs once per server + model pair and its result is stored in `models_profile.json`; a measured flag replaces the declared one for that pair (`resolveConstraintSupport`, installed on the provider as a `ConstraintResolver` so it is re-evaluated on each request). `/info` lists the active constraints and whether each was measured (with the date) or declared.
 
 ---
 
@@ -276,7 +283,7 @@ A unified client using the **OpenAI SDK** interfaces with local and remote endpo
 
 | Module / Subsystem | Source Path | Architectural Responsibility |
 |---|---|---|
-| **Agent** | `src/core/agent.ts` | ReAct loop, token pruning, compression, deferred tool resolution, and event orchestration. |
+| **Agent** | `src/core/agent.ts` | ReAct loop, hysteresis pruning, in-loop compaction, deferred tool resolution, and event orchestration. |
 | **Provider Client** | `src/core/provider/` | OpenAI HTTP client (`llmProvider.ts`), protocol contracts (`types.ts`), timeouts & interactive renewal (`timeouts.ts`), inference telemetry sink (`telemetry.ts`), and sampling profiles (`sampling.ts`). |
 | **Memory Engine** | `src/core/memory/` | Pluggable `MemoryBackend` contract (`types.ts`), pure BM25 scoring (`bm25.ts`), half-life decay & retention (`retention.ts`), `JsonMemoryBackend` (`jsonBackend.ts`), backend registry (`registry.ts`), and `MemoryStore` facade. |
 | **Configuration** | `src/core/config/` | Application configuration types (`types.ts`), model sampling sanitizer (`sampling.ts`), and `ConfigManager` (`manager.ts`). |
@@ -334,7 +341,7 @@ TSUKA features a zero-flicker, Component-Driven terminal user interface:
 * **Data-Driven Dispatch Tables**: behaviour lives in lists, not in conditional chains, so extending the TUI means adding a row.
   * `src/tui/commands/`: the slash command table (`registry.ts`) — name, aliases, description and handler per command, grouped in `sessionCommands` / `workflowCommands` / `configCommands`. `TuiCommandController` only parses the line and looks it up; `assertMenuCoverage()` keeps the table and the slash menu (`commands/menu.json`) from drifting apart.
   * `src/tui/navigation.ts`: the tab table — function key, per-width labels, and the modal each tab toggles. The header row, the mouse click zones and the help cheatsheet all derive from it, so a relabelled tab cannot lose its click target.
-  * `src/tui/layoutConfig.ts`: layout presets, themes (default: LCARS) and widget order, saved to `tui.layout.json` in the app home.
+  * `src/tui/layoutConfig.ts`: layout presets, themes (default: LCARS) and widget order, saved to `tui.layout.json` in the app home. Every theme defines the same semantic colour roles (`THEME_ROLES`: text, muted, accent, ok, warn, error, ...); views and widgets paint through `themeInk.ts` and never name a hue, so a theme restyles frames, widgets, badges and chat together.
   * `src/tui/keybindings.json`: raw escape sequences mapped to key names.
 
 ---
@@ -389,6 +396,7 @@ In compliance with **Directives 8, 9, and 10 in `AGENTS.md`**, Phase 8 refactore
    - `toolRound.ts`: sequenced tool execution and lifecycle telemetry.
    - `reactState.ts`: deterministic ReAct state machine.
    - `reasoningTrace.ts`: reasoning artifact persistence (`memory/thinking/*.md`).
+   - `historyCompaction.ts`: summary-based compaction of the history head; `toolRoundsPolicy.ts`: round-ceiling decisions; `contextDelegation.ts`: subagent delegation under context pressure; `turnStats.ts`: per-turn statistics.
 3. **Tight Tool Contracts (`src/tools/`)**:
    - Explicit `IToolRegistry`, `Tool`, `ToolExecutionContext`, and `ToolSchemaData` interfaces in `types.ts`.
    - Execution pipeline in `execution.ts`, schema resolution in `schema.ts`, tier policy in `tierPolicy.ts`.

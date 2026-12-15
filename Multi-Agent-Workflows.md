@@ -53,6 +53,8 @@ The `/team` command starts a multi-agent workflow where characters cooperate on 
 
 In the TUI, Tab completes the team identifier after `/team`.
 
+See the [team guide](https://github.com/nispa/tsuka/blob/main/docs/teams.md) for how a run works and what each bundled team does.
+
 ### The 4 Collaboration Strategies (`mode`):
 1. **`orchestrated` (recommended)**: a dedicated supervisor (`orchestrator`, e.g. `pike`) receives a progress digest after each turn and dynamically routes the next step via `route_next(agent, reason)` (or calls `END`).
 2. **`round-robin`**: fixed cyclical rotation among team members up to configured rounds (`teamMaxRounds`, default 3).
@@ -65,6 +67,7 @@ In the TUI, Tab completes the team identifier after `/team`.
 * `cast_vote(vote, reason)`: cast vote during hybrid team discussions (`APPROVE`, `REVISE`, `REJECT`).
 * *Resolution Hierarchy*: **Tool Call → Legacy Regex Marker (`STATUS:`) → Safety Default** (with visible degradation warnings).
 * *Protocol vocabulary*: every token (`STATUS:`, `VOTE:`, `AGENT:`, `PARALLEL`, `END`, and the enum values above) is a fixed English identifier defined once in `src/core/protocolTokens.ts` and never translated, whatever language the agents reply in (T14.25).
+* *Constrained decoding (T26.7)*: the orchestrator's `route_next` turn is a single-call turn, so it requests `tool_choice` on that function. The hybrid discussion turn is not: it asks for an opinion and a vote, so `cast_vote` stays offered with the regex fallback. On backends that declare `forcedToolChoice` (Unsloth Studio) the text fallback cannot trigger; elsewhere nothing changes. Member work turns are never forced either: they must use real tools before `report_status`.
 
 ### Run Blackboard (`post_note` / `read_notes`):
 A temporary shared scratchpad scoped to a specific run via `AsyncLocalStorage` for exchanging intermediate decisions, notes, and artifacts without polluting persistent long-term memory.

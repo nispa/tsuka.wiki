@@ -90,7 +90,7 @@ Lo streaming delle risposte (gestito tramite *Server-Sent Events* con l'SDK Open
 
 ### Tappa 2 — Il ciclo agentico (Function Calling)
 
-*Riferimenti nel codice: `src/core/agent.ts`*
+*Riferimenti nel codice: `src/core/agent.ts` (`run`), `src/core/toolRound.ts`, `src/core/toolRoundsPolicy.ts`, `src/core/reactState.ts`*
 
 Il nucleo operativo dell'harness segue il pattern **ReAct** (*Reason + Act*), articolato in quattro passaggi sequenziali:
 
@@ -99,12 +99,18 @@ Il nucleo operativo dell'harness segue il pattern **ReAct** (*Reason + Act*), ar
 3. **Integrazione dei risultati**: gli output dei tool vengono aggiunti alla cronologia come messaggi con ruolo `tool`.
 4. **Ciclo ricorsivo**: la cronologia aggiornata viene re-inviata al modello, ripetendo il processo fino a quando l'LLM non produce una risposta finale puramente testuale.
 
-La facade `Agent` coordina il ciclo senza possederne più tutte le invarianti: la
-cronologia, il round dei tool, la calibrazione token, lo stato ReAct e la persistenza
-delle trace sono moduli separati (`conversationHistory.ts`, `toolRound.ts`,
-`tokenCalibration.ts`, `reactState.ts`, `reasoningTrace.ts`). Questo mantiene il
-contratto pubblico stabile mentre ogni responsabilità può essere verificata in modo
-isolato.
+La facade `Agent` coordina il ciclo senza possederne più tutte le invarianti. `run()` è lo
+scheletro del ciclo e si legge per passi: assemblare la richiesta (`assembleRequest`:
+tool, compattazione, budget di completamento), valutare la delega automatica
+(`delegateIfPressured`), chiamare il modello, eseguire i tool (`runToolRound`) e
+applicare le condizioni di stop (`atToolRoundLimit`). Ogni responsabilità vive in un
+modulo separato: cronologia (`conversationHistory.ts`), compattazione
+(`historyCompaction.ts`), round dei tool (`toolRound.ts`), politica di stop e di
+estensione dei round (`toolRoundsPolicy.ts`), delega al sub-agent sotto pressione di
+contesto (`contextDelegation.ts`), statistiche del turno (`turnStats.ts`), calibrazione
+token (`tokenCalibration.ts`), stato ReAct (`reactState.ts`) e trace
+(`reasoningTrace.ts`). Questo mantiene il contratto pubblico stabile mentre ogni
+responsabilità può essere verificata in modo isolato.
 
 ```
                   ┌──────────────────────┐
@@ -139,8 +145,35 @@ isolato.
 
 #### Aspetti critici da considerare fin dall'inizio:
 * **Tetto massimo ai round (`MAX_TOOL_ROUNDS`)**: i modelli linguistici (in particolare quelli più compatti) possono entrare in loop ricorsivi invocando ripetutamente gli stessi tool. È indispensabile definire un limite massimo di sicurezza (in TSUKA impostato di default a 15 round in `Agent.DEFAULT_MAX_TOOL_ROUNDS`, configurabile tramite `maxToolRounds`).
+* **Risposte tagliate (`finish_reason: length`)**: se il modello raggiunge `max_tokens` dentro una chiamata lunga, gli argomenti arrivano senza coda e una riparazione JSON permissiva chiuderebbe la stringa tagliata, eseguendo la chiamata su un contenuto ricostruito (un `write_file` che dichiara successo con un file monco). Il provider passa `finish_reason` come `ChatResponse.finishReason`; l'`Agent` (`src/core/cutResponse.ts`) rifiuta tutte le chiamate di un batch tagliato, risponde a ciascuna con un errore che indica la dimensione dei pezzi (ricavata dal budget di completamento: `write_file` resumable, oppure `edit_file`) e lo conta come un round. I server che omettono `finish_reason` sono coperti dalla riparazione stessa, che segnala quando ha dovuto inventare la coda mancante. Un avviso visibile per turno; il tetto di uscita non viene alzato per nascondere il problema.
 * **Integrità formale della cronologia**: le API dei provider richiedono che a ogni `tool_call` corrisponda esattamente un messaggio di risposta `tool` con il medesimo `tool_call_id`. Se la cronologia viene alterata o troncata in modo scorretto, le chiamate successive falliranno sistematicamente.
+* **Tool call scritte come testo**: i fine-tune quantizzati spesso scrivono la chiamata nel testo (`<tool_call>{...}</tool_call>`, `<function=nome>{...}</function>`, `[TOOL_CALLS][...]`, un blocco JSON) perché il template del server non la riconosce; letta alla lettera, il turno si chiude come una "risposta finale" che non ha fatto nulla. TSUKA le recupera con una sola tabella di formati (`src/core/provider/textToolCalls.ts`), applicata dall'`Agent` solo se la risposta non ha chiamate native. Una chiamata vale solo se il nome era fra i tool offerti e gli argomenti sono un oggetto JSON; il JSON nudo vale solo se è l'intera risposta, così una spiegazione che cita un tool non viene eseguita. Il turno mostra un avviso visibile, perché la coppia modello/template è degradata anche se il turno prosegue.
 * **Compatibilità dei gateway**: il provider ritenta gli HTTP 429 con attesa limitata e cancellabile, rispettando `Retry-After` quando presente. I messaggi assistant privi sia di contenuto sia di tool call vengono scartati prima dell'invio: alcuni gateway rifiutano esplicitamente questa forma.
+
+#### Perché una risposta tagliata non va mai riparata ed eseguita
+La generazione ha un tetto (`max_tokens`). Una chiamata `write_file` lunga può raggiungerlo a metà della stringa `content`, e gli argomenti arrivano come `{"path":"app.py","content":"def main():\n    print(\"he`. Una riparazione JSON permissiva chiude la stringa e la chiamata si legge: il tool scrive un file monco e dichiara successo. Se invece la riparazione fallisce, il modello riprova con lo stesso contenuto lungo e si taglia nello stesso punto. Il rimedio ha tre parti:
+1. **Leggere perché la generazione si è fermata.** I server OpenAI-compatibili inviano `finish_reason` nell'ultimo chunk: `stop`, `tool_calls` o `length` (limite di uscita). TSUKA lo passa come `ChatResponse.finishReason`; il provider non lo interpreta.
+2. **Non eseguire mai una chiamata tagliata.** Con `length`, nessuna chiamata del batch viene eseguita. Ciascuna riceve comunque un messaggio `tool` di errore (un `tool_call` senza risposta `tool` rende invalida la cronologia) e il round conta contro il tetto.
+3. **Coprire i server silenziosi.** Senza `finish_reason`, la riparazione JSON segnala quando ha dovuto inventare la coda mancante di una stringa o di un oggetto (`isTruncated`). Blocca l'esecuzione solo questa riparazione: sistemare newline non escapati, virgole finali o recinti di codice cambia la sintassi, non il contenuto, quindi quelle chiamate si eseguono.
+
+L'errore dà al modello una misura a cui puntare invece di dire solo "troppo lungo": K = il `max_tokens` realmente inviato x i caratteri per token calibrati x un margine di sicurezza (`cutChunkBudgetRatio`, 0,5: ragionamento, involucro della chiamata ed escape JSON consumano lo stesso budget), arrotondato per difetto a 100. Con 8192 token e 3,5 caratteri per token, K vale circa 14300 byte. Il consiglio è usare `write_file` resumable (`offset`, `complete`) oppure `edit_file`. Il messaggio è onesto sulla fonte: dopo un `length` dice che il limite di uscita è stato raggiunto; quando se ne è accorta solo la riparazione, dice che il JSON era non terminato, perché il server potrebbe aver riportato `stop`. Se tre round consecutivi vengono tagliati (la stessa costante del limite sugli errori di validazione), il turno si ferma con un messaggio di sicurezza: ogni round tagliato può bruciare un intero budget di completamento, minuti su una GPU locale. Il tetto non viene alzato per nascondere il problema e `write_file` non ha limiti statici di dimensione.
+
+#### Decodifica vincolata: garantire la forma invece di chiederla
+
+Chiedere con garbo ("chiama `route_next`") funziona quasi sempre; sui modelli piccoli quel "quasi" è la ragione dei ripieghi testuali. Alcuni server fanno meglio: vincolano il *campionatore*, così i token che romperebbero la forma richiesta non vengono mai scelti. Due campi della richiesta, entrambi parte del formato OpenAI, lo ottengono:
+
+* `tool_choice: {type: "function", function: {name}}` obbliga la risposta a essere una chiamata a quella funzione.
+* `response_format: {type: "json_schema", json_schema: {name, strict: true, schema}}` obbliga la risposta a essere un unico oggetto JSON conforme allo schema.
+
+Non tutti i backend li fanno rispettare, e il caso peggiore è silenzioso: Ollama accetta `tool_choice` senza errori e poi risponde comunque a parole. Un fallimento che non solleva errori non si scopre a runtime, quindi TSUKA non ci prova. La capability è **dichiarata per backend e per tipo di vincolo** in `providers.json` (`capabilities.forcedToolChoice`, `capabilities.jsonSchema`), dopo averla misurata. La misura è `probeConstraints` in `src/core/provider/constraintProbe.ts` (lo script `scripts/probe-constrained.ts` ne è un involucro sottile a riga di comando). Ogni prova pone una domanda a cui il modello risponderebbe naturalmente a parole, sotto vincolo, e poi la ripete senza vincolo come controllo. Il vincolo conta come *rispettato* solo se la risposta vincolata ha la forma richiesta e il controllo risponde a parole; se anche il controllo produce la forma, il modello l'avrebbe rispettata comunque e l'esito è *inconcludente*, mai una capability. Una richiesta rifiutata (4xx) è *rifiutata*, un modello che il server non può servire è *non disponibile*, e nessuno dei due prova nulla sul vincolo. La prova non parte mai da sola e non salva nulla: gira su richiesta e chi la chiama decide dove mettere il risultato. Misure finora:
+
+| Backend | `forcedToolChoice` | `jsonSchema` | Misura |
+|---|---|---|---|
+| Unsloth Studio | sì | sì | Qwen3.8 27B, Ornith 9B, Gemma 4 12B: rispettato 2/2 |
+| Ollama (`:11434/v1`) | no (accettato e ignorato) | sì | gemma4:e4b: `tool_choice` ignorato 2/2, `json_schema` rispettato 2/2 |
+| llama-server, OpenRouter, Bailu | no | no | non ancora misurati |
+
+Il chiamante esprime solo un'*intenzione* in `ChatOptions` (`requireTool: 'route_next'`, `responseSchema: {name, schema}`) e non conosce il formato sul filo. `LLMProvider` possiede la capability con cui è stato configurato e `wireFormat.ts` traduce l'intenzione in `tool_choice`/`response_format` solo se il backend l'ha dichiarata; altrimenti la richiesta è identica byte per byte a una senza vincolo e resta in carica il ripiego di sempre (tool call, poi marcatore testuale, poi default sicuro). `/info` mostra quali vincoli sono attivi e se ciascuno è stato misurato da un `/benchmark` della coppia server + modello corrente (la misura sostituisce il valore di `providers.json` solo per quella coppia) o dichiarato. TSUKA lo chiede solo nei turni in cui il protocollo impone una sola chiamata: `route_next` dell'orchestratore. Il turno di discussione hybrid resta volutamente libero: chiede un'opinione e un voto, e forzare `cast_vote` ridurrebbe il dibattito alla `reason` del voto. Un turno di lavoro deve usare tool veri prima di riferire: forzarvi `report_status` salterebbe il lavoro.
 
 ---
 
@@ -182,7 +215,7 @@ Ogni tool dichiara un livello di rischio:
 
 Il livello può dipendere dagli argomenti: `execute_command` classifica il comando richiesto (una lettura innocua pesa meno di una composizione di comandi). I tool generati dal modello non possono abbassare il proprio livello: sono sempre `DANGEROUS`.
 
-`/sudo` è intenzionalmente un controllo della sessione, non un tool dell'agente: un modello non può abilitarlo. Espone `execute_command`, `write_file` ed `edit_file` oltre i filtri di ruolo e tier e ne bypassa i prompt all'interno della workspace jail; non eleva i privilegi del sistema operativo, non concede accesso ad altri tool e non bypassa le conferme di `delete_file`. `/sudo off`, `/reset` e un nuovo runtime revocano il controllo.
+`/sudo` è intenzionalmente un controllo della sessione, non un tool dell'agente: un modello non può abilitarlo. Espone `execute_command`, `write_file` ed `edit_file` oltre i filtri di ruolo e tier e ne bypassa i prompt all'interno della workspace jail; non eleva i privilegi del sistema operativo, non concede accesso ad altri tool e non bypassa le conferme di `delete_file` né la conferma a ogni lettura dei file con nome da segreto (`.env`, chiavi private; vedi `docs/security-it.md`). `/sudo off`, `/reset` e un nuovo runtime revocano il controllo.
 
 #### 4.2 Confinamento: una mappa dei confini
 
@@ -214,7 +247,7 @@ Diversi interventi di TSUKA sono esattamente il passaggio dal primo al secondo: 
 
 ### Tappa 5 — Gestione e ottimizzazione del contesto
 
-*Riferimenti nel codice: `src/core/agent.ts` (`pruneHistory`), `src/core/thinkParser.ts`, `src/core/memory.ts`*
+*Riferimenti nel codice: `src/core/agent.ts` (`pruneHistory`, `assembleRequest`), `src/core/conversationHistory.ts`, `src/core/historyCompaction.ts` (`compactHistory`), `src/core/contextBudget.ts`, `src/core/thinkParser.ts`, `src/core/memory.ts`*
 
 La finestra di contesto rappresenta la risorsa computazionale più critica. TSUKA implementa quattro meccanismi complementari per massimizzarne l'efficienza:
 
@@ -232,6 +265,15 @@ Poiché resta una stima, la potatura non riempie la finestra fino all'ultimo tok
                                                     ▲
                                     (Preserva sempre coerenza tool_call / tool)
 ```
+
+**Potatura a isteresi.** La potatura ha due soglie. Quella *alta* è il budget (finestra meno il 10% di margine): finché non viene superata non si toglie nulla. Quando lo è, la cronologia scende in un solo passo alla soglia *bassa* (`historyPruneTargetRatio`, il 60% della finestra). Il motivo è la cache: llama-server riusa la KV cache solo se il prefisso del prompt è identico alla richiesta precedente. Potare un messaggio per round, appena sotto il limite, cambierebbe l'inizio del prompt a ogni richiesta e costringerebbe il server a rielaborarlo tutto ogni volta; con due soglie il prefisso resta stabile per molti round e si paga il ricalcolo una volta sola. Il log di potatura riporta entrambe le soglie.
+
+**Compattazione nel loop.** Quando la soglia alta viene superata, `Agent.run` non si limita a scartare: calcola lo stesso punto di taglio della potatura, chiede al modello un riassunto a sezioni fisse (`Goal`, `Files touched`, `Decisions`, `Current state / next step`) del tratto che uscirebbe e lo sostituisce con un solo messaggio `[Previous conversation summary]`. L'input del riassunto (`src/core/historyCompaction.ts`, che contiene anche `compactHistory`) comprende anche nome e argomenti delle tool call e un estratto dei risultati, così i percorsi dei file e gli esiti dei comandi non si perdono; un riassunto precedente viene fuso nel successivo invece di accumularsi. Se la chiamata fallisce, viene interrotta o torna vuota, il turno non si rompe: si ricade sulla potatura semplice con un avviso visibile (`logSink.warn` ed evento `history_compaction`). Poiché la logica vive in `Agent`, vale in modo identico per CLI, TUI, `/team`, `/goal` e sub-agent.
+
+**Budget per round.** Due limiti seguono la finestra invece di essere fissi:
+
+* `max_tokens` è calcolato a ogni round come finestra meno prompt stimato meno un margine del 5%, fra un minimo di 512 token e il tetto `llmMaxTokensCeiling` (8192). Con finestra 12.000 e prompt da 9.000 la richiesta chiede al massimo circa 2.400 token, invece di una risposta che il server non può contenere. Con finestra sconosciuta resta il tetto.
+* Il tetto per un singolo risultato di tool è `min(maxToolResultTokens, 20% della finestra)`, con un minimo di 500 token. Su una finestra da 12k un `read_file` non può più occuparne un terzo. Il troncamento avviene in un solo punto, `executeToolRound`, prima che il risultato entri nella cronologia; i tool conservano i propri tetti interni come prima difesa e non conoscono la finestra.
 
 #### 2. Isolamento dei blocchi di reasoning
 Nei modelli di tipo *reasoning* (DeepSeek R1, Qwen QwQ, o3), le sezioni di pensiero delimitate dai tag `<think>` vengono estratte e mostrate all'utente in tempo reale tramite `ThinkTagParser`, ma **vengono rimosse dalla cronologia persistente**. In questo modo si evita di sprecare token ri-inviando catene di ragionamento pregresse nei turni successivi.
@@ -375,7 +417,8 @@ Nei blocchi `PARALLEL` di `/goal` (eseguiti tramite `Promise.all` che comunque i
 Nei contesti locali i modelli spaziano da 1B a 70B di parametri. Un modello compatto (es. 7B o 9B) rischia di fallire se esposto a un numero eccessivo di definizioni di tool complessi.
 
 Anziché affidarsi a euristiche basate sul nome del file di modello, TSUKA adotta un sistema di **Capability Fingerprinting** (`/benchmark`):
-* Esegue una serie di test oggettivi su *instruction following*, generazione JSON e *function calling* strutturato (definiti in `benchmarks/*.json`).
+* Esegue una serie di test oggettivi su *instruction following*, generazione JSON e *function calling* strutturato (definiti in `benchmarks/*.json`, in inglese): catene di sei round dipendenti, un `edit_file` reale su un file temporaneo, una chiamata a contesto pieno al 70% e il recupero da un errore di validazione.
+* Campiona ogni test più volte (`BENCHMARK_DEFAULTS.repetitions`), così una sola estrazione sfortunata non ribalta una categoria, e registra quanto spesso il ripiego sul marcatore testuale del protocollo sarebbe servito con e senza `tool_choice` forzato.
 * Calcola e memorizza un punteggio oggettivo determinando il **tier del modello** (`small`, `medium`, `large`).
 * Il registry dei tool applica automaticamente un filtro a due livelli: **Ruolo attivo × Tier misurato del modello**.
 * I profili registrano l'hash del banco di prova e sono indicizzati in base al livello di *reasoning effort*, garantendo misurazioni affidabili e riproducibili.
@@ -453,7 +496,7 @@ TSUKA adotta una **risoluzione gerarchica**: se nella cartella corrente è prese
 Quando un harness agentico cresce oltre le 80 suite di test, la sfida principale diventa la **manutenibilità nel tempo** (Direttive 8, 9, 10 di `AGENTS.md`):
 
 1. **La Composition Root Unificata (`createHarnessRuntime`)**: Inizializzare separatamente configurazioni, provider, registry e permessi nella CLI e nella TUI porta a derive silenziose. Un'unica factory nel core (`runtime.ts`) istanzia l'albero delle dipendenze e garantisce il cleanup idempotente delle risorse (chiusura processi figli MCP, flush memoria) sia su uscita normale che su segnali di interruzione (`SIGINT`, `SIGTERM`).
-2. **Isolamento delle Invarianti dell'Agente**: La classe `Agent` non deve essere un monolite che calcola token, gestisce la cronologia, lancia tool e salva tracce contemporaneamente. Lo scorporo in moduli puri (`tokenCalibration.ts`, `conversationHistory.ts`, `toolRound.ts`, `reactState.ts`, `reasoningTrace.ts`) rende ogni invariante isolabile, testabile a livello unitario e priva di effetti collaterali non intenzionali.
+2. **Isolamento delle Invarianti dell'Agente**: La classe `Agent` non deve essere un monolite che calcola token, gestisce la cronologia, lancia tool e salva tracce contemporaneamente. Lo scorporo in moduli (`tokenCalibration.ts`, `conversationHistory.ts`, `historyCompaction.ts`, `toolRound.ts`, `toolRoundsPolicy.ts`, `contextDelegation.ts`, `turnStats.ts`, `reactState.ts`, `reasoningTrace.ts`) rende ogni invariante isolabile, testabile a livello unitario e priva di effetti collaterali non intenzionali.
 3. **Contratti Stretti tra i Layer**: Il motore ReAct non deve conoscere la struttura su disco dei file `.json` dei tool o il protocollo HTTP di streaming del server LLM. La definizione dell'interfaccia `IToolRegistry` e l'incapsulamento del wire format OpenAI in `provider/wireFormat.ts` e `provider/streamAccumulator.ts` consentono di sostituire il backend o il formato dei messaggi senza toccare una sola riga del loop decisionale.
 4. **Disaccoppiamento di Codec e Storage nella Memoria**: Nel backend di memoria JSON, la serializzazione dei fatti, la deduplica e la derivazione del summary risiedono in `codec.ts`, mentre l'I/O atomico (scrittura con file temporaneo e `renameSync`) e il recovery automatico da corruzione risiedono in `storage.ts`. `JsonMemoryBackend` orchestra unicamente lo stato RAM e l'interfaccia `MemoryBackend`.
 
@@ -461,7 +504,7 @@ Quando un harness agentico cresce oltre le 80 suite di test, la sfida principale
 
 ### Tappa 12 — Sub-agenti e delega del contesto
 
-*Riferimenti nel codice: `src/tools/impl/spawnAgent.ts`, `src/core/subagentRunner.ts`, `src/core/taskPacket.ts`, `src/core/agentResult.ts`, `src/core/contextScheduler.ts`, `src/core/contextBudget.ts` (`getContextPressure`), `src/core/contextTracker.ts`, `src/core/agent.ts` (ramo `prepare`/`delegate` del ciclo)*
+*Riferimenti nel codice: `src/tools/impl/spawnAgent.ts`, `src/core/subagentRunner.ts`, `src/core/taskPacket.ts`, `src/core/agentResult.ts`, `src/core/contextScheduler.ts`, `src/core/contextBudget.ts` (`getContextPressure`), `src/core/contextTracker.ts`, `src/core/contextDelegation.ts` (ramo `prepare`/`delegate` del ciclo, invocato da `Agent.run`)*
 
 > **Stato:** il meccanismo è completo e coperto dai test; la **delega automatica è spenta di default** (`contextSchedulerEnabled: false`) e resta spenta: il checkpoint A (T24.3, sezione 12.7) non ha mostrato un vantaggio. Questa tappa descrive come funziona e perché, misurata, non conviene.
 

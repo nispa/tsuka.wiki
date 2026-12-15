@@ -145,7 +145,7 @@ Questa guida illustra come utilizzare efficacemente i **Personaggi (Agenti)**, i
 ## 🧭 12. Supervisione e Quality Assurance
 
 * **Personaggio**: `pike` (ruolo: `supervisor`, tratto: `reliable`).
-* **Dove si trova**: è il membro di chiusura presente in tutti i 10 team preconfigurati.
+* **Dove si trova**: è il membro di chiusura presente in tutti gli 11 team preconfigurati.
 * **Quando usarlo**: come revisore indipendente che controlla la conformità dei requisiti, valuta la qualità degli output e certifica il completamento del lavoro senza accondiscendenza.
 
 ---
@@ -162,10 +162,13 @@ I team combinano competenze specialistiche complementari e si chiudono sistemati
 | `dev_security` | geordi (`developer`), worf (`security_auditor`), **pike (`supervisor`)** | Geordi implementa le feature software, Worf ispeziona il codice per l'hardening e la sicurezza, Pike supervisiona la qualità complessiva. |
 | `game_dev` | paris (`game_designer`), geordi (`developer`), **pike (`supervisor`)** | Tom Paris progetta il gameplay e le meccaniche, Geordi programma la logica operativa, Pike conduce il testing e la validazione. |
 | `legal_research` | spock (`researcher` + `osint_researcher`), deanna_troi (`entertainer`), **pike (`supervisor`)** | Spock analizza la normativa e i vincoli contrattuali, Deanna Troi redige una sintesi comprensibile, Pike verifica la conformità. |
+| `osint_investigation` | sherlock (`osint_researcher`), odo (`osint_verifier`), dax (`osint_editor`), **pike (`supervisor`)** | Sherlock raccoglie risultati con fonti, Odo incrocia ogni affermazione, Dax scrive il rapporto dopo la revisione etica, Pike approva. |
 | `osint_recon` | spock (`researcher` + `osint_researcher`), seven (`osint_researcher` + `data_analyst`), **pike (`supervisor`)** | Spock effettua la ricognizione delle fonti primarie, Seven elabora e struttura i dati raccolti, Pike convalida il report finale. |
 | `research_writer` | spock (`researcher` + `osint_researcher`), dax (`osint_editor`), **pike (`supervisor`)** | Spock conduce la ricerca accademica e documentale, Jadzia Dax redige l'articolo/report divulgativo, Pike revisiona e approva. |
 | `story_comedy` | doctor (`storyteller` + `copywriter`), q (`entertainer` + `copywriter`), **pike (`supervisor`)** | Il Dottore scrive la struttura narrativa, Q rifinisce le battute e il ritmo comico, Pike valida coerenza e impatto. |
 | `tech_docs` | geordi (`developer`), data (`tech_writer` + `data_analyst`), **pike (`supervisor`)** | Geordi esamina la codebase e le interfacce, Data redige la documentazione tecnica con diagrammi e tabelle, Pike approva la chiarezza espositiva. |
+
+Ogni team è descritto in dettaglio, con un esempio, nella [guida ai team](https://github.com/nispa/tsuka/blob/main/docs/teams-it.md).
 
 ### Esempio pratico di invocazione:
 ```powershell

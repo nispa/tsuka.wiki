@@ -145,7 +145,7 @@ This guide demonstrates how to effectively utilize **Characters (Agents)**, **Ro
 ## 🧭 12. Supervision & Quality Assurance
 
 * **Character**: `pike` (role: `supervisor`, trait: `reliable`).
-* **Where found**: operates as the closing member across all 10 preconfigured teams.
+* **Where found**: operates as the closing member across all 11 preconfigured teams.
 * **When to use**: independent quality gating, requirement audit, and objective progress validation without sycophancy.
 
 ---
@@ -162,10 +162,13 @@ Teams combine complementary skills and conclude with a `supervisor` quality gate
 | `dev_security` | geordi (`developer`), worf (`security_auditor`), **pike (`supervisor`)** | Geordi develops software features, Worf performs defensive security hardening, Pike supervises overall quality. |
 | `game_dev` | paris (`game_designer`), geordi (`developer`), **pike (`supervisor`)** | Tom Paris designs game mechanics, Geordi implements logic and rendering, Pike leads testing and validation. |
 | `legal_research` | spock (`researcher` + `osint_researcher`), deanna_troi (`entertainer`), **pike (`supervisor`)** | Spock evaluates legal constraints and standards, Deanna Troi drafts accessible summaries, Pike validates compliance. |
+| `osint_investigation` | sherlock (`osint_researcher`), odo (`osint_verifier`), dax (`osint_editor`), **pike (`supervisor`)** | Sherlock gathers sourced findings, Odo cross-checks each claim, Dax writes the ethically reviewed report, Pike signs off. |
 | `osint_recon` | spock (`researcher` + `osint_researcher`), seven (`osint_researcher` + `data_analyst`), **pike (`supervisor`)** | Spock scans primary open sources, Seven collates structured findings, Pike certifies the final intelligence report. |
 | `research_writer` | spock (`researcher` + `osint_researcher`), dax (`osint_editor`), **pike (`supervisor`)** | Spock conducts empirical research, Jadzia Dax authors the executive whitepaper, Pike reviews and approves. |
 | `story_comedy` | doctor (`storyteller` + `copywriter`), q (`entertainer` + `copywriter`), **pike (`supervisor`)** | The Doctor builds narrative structure, Q polishes comedic timing and wit, Pike validates tone and coherence. |
 | `tech_docs` | geordi (`developer`), data (`tech_writer` + `data_analyst`), **pike (`supervisor`)** | Geordi inspects code interfaces, Data authors technical guides and architecture diagrams, Pike signs off on clarity. |
+
+Each team is described in detail, with an example, in the [team guide](https://github.com/nispa/tsuka/blob/main/docs/teams.md).
 
 ### Sample Team Execution:
 ```powershell

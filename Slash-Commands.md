@@ -8,6 +8,7 @@ Available in the CLI REPL and in the TUI. Aliases behave exactly like the comman
 
 | Command | Aliases | Description |
 |---|---|---|
+| `/resume` | — | Resume what was interrupted in this folder (chat, team, goal) |
 | `/sudo` | — | Session shell and file write/edit authorization: on / off / status |
 | `/stop` | `/abort`, `/cancel`, `/kill` | Stop the running agent activity or workflow |
 | `/clear` | — | Clear the conversation feed |
